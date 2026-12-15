@@ -1,6 +1,6 @@
 ## Codebase map
 
-This project's codebase map lives in **`docs/ARCHITECTURE.md` §2 ("Codebase map")**. Check it alongside `README.md` and `TODO.md` before making changes. It tells you EXACTLY which file handles what functionality.
+This project's codebase map lives in **`docs/ARCHITECTURE.md` §2 ("Codebase map")**. Check it alongside `README.md` and the repo's TODO note (`~/obsidian-vault/Repos/ticktick-sdk-remote/TODO.md`) before making changes. It tells you EXACTLY which file handles what functionality.
 
 Detailed API analysis notes live in `docs/api-analysis/`. This SDK has a V1 (OAuth) path and a V2 (session) path. See `docs/ARCHITECTURE.md` for how V1/V2 routing, auth, and the MCP server/formatting internals work, and update that file if you change any of them.
 
