@@ -240,7 +240,7 @@ Summarized changes since [dev-mirzabicer/ticktick-sdk](https://github.com/dev-mi
 
 **Project conventions**
 - [x] `CLAUDE.md` with project instructions for Claude Code sessions
-- [x] `TODO.md` for cross-session task tracking
+- [x] A task list for cross-session task tracking, kept privately outside the repo
 - [x] Roughly 1,400 lines of upstream dead code removed (including an unused routing table), and the test suite grew from 309 to 472 test functions
 
 ---
