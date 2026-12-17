@@ -1303,7 +1303,11 @@ async def ticktick_update_tasks(params: UpdateTasksInput, ctx: Context) -> str:
                   due_date or recurrence. Sending '' as a date is rejected.
                 - time_zone (str): IANA timezone (e.g., 'America/New_York')
                 - all_day (bool): Whether task is all-day
-                - tags (list[str]): New tags (replaces existing tags)
+                - add_tags (list[str]): Tags to add. The task's other tags stay.
+                - remove_tags (list[str]): Tags to remove. The task's other tags stay.
+                - tags (list[str]): The complete new tag list. Replaces all current
+                  tags, so a tag left out is removed. Use add_tags or remove_tags
+                  unless the whole list must change. Cannot be combined with them.
                 - recurrence (str): RRULE format for recurring tasks
                 - reminders (list[str]): New reminders in iCal trigger format
                   (replaces existing ones, [] removes all)
@@ -1326,6 +1330,12 @@ async def ticktick_update_tasks(params: UpdateTasksInput, ctx: Context) -> str:
 
         Update priority:
             tasks=[{"task_id": "abc123", "project_id": "proj1", "priority": "high"}]
+
+        Add one tag and keep the others:
+            tasks=[{"task_id": "abc123", "project_id": "proj1", "add_tags": ["work"]}]
+
+        Remove one tag and keep the others:
+            tasks=[{"task_id": "abc123", "project_id": "proj1", "remove_tags": ["work"]}]
 
         Convert task to note:
             tasks=[{"task_id": "abc123", "project_id": "proj1", "kind": "NOTE"}]
@@ -1373,6 +1383,10 @@ async def ticktick_update_tasks(params: UpdateTasksInput, ctx: Context) -> str:
                 spec["time_zone"] = task_item.time_zone
             if task_item.tags is not None:
                 spec["tags"] = task_item.tags
+            if task_item.add_tags:
+                spec["add_tags"] = task_item.add_tags
+            if task_item.remove_tags:
+                spec["remove_tags"] = task_item.remove_tags
             if task_item.recurrence is not None:
                 spec["recurrence"] = task_item.recurrence
             if task_item.reminders is not None:

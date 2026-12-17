@@ -877,7 +877,10 @@ must paper over:
    each task, merges the caller's sparse delta onto it, and sends the full task
    back** (via `Task.to_v2_dict(for_update=True)`, which preserves the anchors).
    Callers can therefore safely send "just `start_date`" without nuking the rest
-   of the task. `column_id` is passed through separately because `to_v2_dict`
+   of the task. `tags` replaces the whole tag list, while `add_tags` and
+   `remove_tags` are merged into the pre-fetched list. Several updates of the
+   same task in one call are applied in order to one pre-fetched task and sent
+   as one payload. `column_id` is passed through separately because `to_v2_dict`
    doesn't serialize it.
 
    V2 batch operations also **silently ignore** nonexistent resources on some

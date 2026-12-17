@@ -1485,6 +1485,23 @@ class UnifiedTickTickAPI:
 
         return results
 
+    @staticmethod
+    def _change_tags(
+        current: list[str], add: list[str] | None, remove: list[str] | None
+    ) -> list[str]:
+        """A task's tag list with ``add`` added and ``remove`` taken out.
+
+        TickTick tag names are case-insensitive, so names are compared that way.
+        """
+        gone = {tag.lower() for tag in remove or []}
+        result = [tag for tag in current if tag.lower() not in gone]
+        have = {tag.lower() for tag in result}
+        for tag in add or []:
+            if tag and tag.lower() not in have:
+                result.append(tag)
+                have.add(tag.lower())
+        return result
+
     async def batch_update_tasks(
         self,
         updates: list[dict[str, Any]],
@@ -1518,11 +1535,15 @@ class UnifiedTickTickAPI:
                   Cannot be combined with start_date, due_date or recurrence.
                 - time_zone: New timezone
                 - all_day: All-day flag
-                - tags: New tags (replaces existing)
+                - tags: The complete new tag list (replaces existing)
+                - add_tags / remove_tags: Tags to add or remove, keeping the
+                  task's other tags. Cannot be combined with tags.
                 - recurrence: New recurrence rule
                 - reminders: New reminder triggers (replaces existing, [] removes all)
                 - column_id: Kanban column ID (empty string to remove from column)
                 - kind: TEXT / NOTE / CHECKLIST
+
+            Several updates of the same task are applied in order and sent as one.
 
         Returns:
             Batch response with id2etag and id2error, plus two derived keys:
@@ -1544,7 +1565,11 @@ class UnifiedTickTickAPI:
             )
 
         priority_map = {"none": 0, "low": 1, "medium": 3, "high": 5}
-        v2_updates: list[dict[str, Any]] = []
+        # One Task per id, so several updates of the same task build on each
+        # other. Each payload is the whole task, and a second one made from the
+        # stored task would undo the first.
+        tasks_by_id: dict[str, Task] = {}
+        column_by_id: dict[str, str] = {}
         # Pre-edit trash state per task, captured from the pre-fetch below so
         # the caller can tell it just edited something that was in the bin
         # (a trashed task reads as status "Active" and updates on it succeed).
@@ -1575,15 +1600,38 @@ class UnifiedTickTickAPI:
                         "the new values.",
                         details={"task_id": update["task_id"], "fields": conflicts},
                     )
+            tag_changes = [f for f in ("add_tags", "remove_tags") if update.get(f)]
+            if tag_changes:
+                if update.get("tags") is not None:
+                    raise TickTickAPIError(
+                        f"Task {update['task_id']}: tags replaces the whole tag "
+                        f"list, so it cannot be combined with "
+                        f"{', '.join(tag_changes)}. To keep the other tags, send "
+                        "only add_tags and remove_tags.",
+                        details={"task_id": update["task_id"], "fields": tag_changes},
+                    )
+                both = sorted(
+                    {t.lower() for t in update.get("add_tags") or []}
+                    & {t.lower() for t in update.get("remove_tags") or []}
+                )
+                if both:
+                    raise TickTickAPIError(
+                        f"Task {update['task_id']}: add_tags and remove_tags both "
+                        f"name {', '.join(both)}.",
+                        details={"task_id": update["task_id"], "tags": both},
+                    )
 
         for update in updates:
             task_id = update["task_id"]
             project_id = update["project_id"]
 
-            # Pre-fetch so we can send the full task representation. Without
-            # this, fields not in the delta would be wiped server-side.
-            existing = await self.get_task(task_id, project_id)
-            in_trash_by_id[task_id] = bool(existing.deleted)
+            existing = tasks_by_id.get(task_id)
+            if existing is None:
+                # Pre-fetch so we can send the full task representation. Without
+                # this, fields not in the delta would be wiped server-side.
+                existing = await self.get_task(task_id, project_id)
+                tasks_by_id[task_id] = existing
+                in_trash_by_id[task_id] = bool(existing.deleted)
 
             if "title" in update and update["title"] is not None:
                 existing.title = update["title"]
@@ -1638,20 +1686,26 @@ class UnifiedTickTickAPI:
                     removed_repeat_by_id[task_id] = True
             if "tags" in update and update["tags"] is not None:
                 existing.tags = update["tags"]
+            if update.get("add_tags") or update.get("remove_tags"):
+                existing.tags = self._change_tags(
+                    existing.tags, update.get("add_tags"), update.get("remove_tags")
+                )
             if "recurrence" in update and update["recurrence"] is not None:
                 existing.repeat_flag = update["recurrence"]
             if "reminders" in update and update["reminders"] is not None:
                 existing.reminders = [
                     TaskReminder(trigger=trigger) for trigger in update["reminders"]
                 ]
+            if "column_id" in update:
+                column_by_id[task_id] = update["column_id"] or ""
 
-            v2_update = existing.to_v2_dict(for_update=True)
-
+        v2_updates: list[dict[str, Any]] = []
+        for task_id, task in tasks_by_id.items():
+            v2_update = task.to_v2_dict(for_update=True)
             # column_id is not serialized by to_v2_dict; pass through if the
             # caller explicitly set it (empty string removes from column).
-            if "column_id" in update:
-                v2_update["columnId"] = update["column_id"] if update["column_id"] else ""
-
+            if task_id in column_by_id:
+                v2_update["columnId"] = column_by_id[task_id]
             v2_updates.append(v2_update)
 
         response = await self._v2_client.batch_tasks(update=v2_updates)  # type: ignore

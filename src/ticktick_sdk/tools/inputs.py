@@ -301,7 +301,27 @@ class TaskUpdateItem(BaseModel):
     )
     tags: Optional[List[str]] = Field(
         default=None,
-        description="New list of tags (replaces existing)",
+        description=(
+            "The task's complete new tag list. Replaces all current tags: a tag "
+            "left out of this list is removed from the task. To add or remove "
+            "single tags, use add_tags or remove_tags."
+        ),
+        max_length=20,
+    )
+    add_tags: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Tags to add to the task. Its other tags stay. A tag it already has "
+            "is skipped. Do not combine with tags."
+        ),
+        max_length=20,
+    )
+    remove_tags: Optional[List[str]] = Field(
+        default=None,
+        description=(
+            "Tags to remove from the task. Its other tags stay. A tag it does "
+            "not have is skipped. Do not combine with tags."
+        ),
         max_length=20,
     )
     recurrence: Optional[str] = Field(
