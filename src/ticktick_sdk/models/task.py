@@ -328,7 +328,8 @@ class Task(TickTickModel):
         if self.completed_time is not None:
             data["completedTime"] = self.format_datetime(self.completed_time, "v2")
 
-        # Pinned time: for updates, None means "clear pinned"; for creates, None means "omit"
+        # Pinned time: for updates, None is sent as null, which TickTick ignores
+        # (unpinning takes "-1", see batch_pin_tasks). For creates, None is omitted.
         if self.pinned_time is not None:
             data["pinnedTime"] = self.format_datetime(self.pinned_time, "v2")
         elif for_update:

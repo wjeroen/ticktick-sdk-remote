@@ -2487,8 +2487,9 @@ class UnifiedTickTickAPI:
         V2-only operation.
 
         Pinning is a task *update* under the hood - TickTick has no dedicated
-        pin endpoint. We stamp pinnedTime on the task (a timestamp to pin, null
-        to unpin) and re-save it. Because the V2 /batch/task endpoint REPLACES
+        pin endpoint. We stamp pinnedTime on the task (a timestamp to pin, "-1"
+        to unpin) and re-save it. TickTick answers 200 to a null pinnedTime and
+        keeps the task pinned. Because the V2 /batch/task endpoint REPLACES
         the task with whatever we send, we round-trip the *full* pre-fetched
         task via to_v2_dict(for_update=True). Sending a sparse
         {id, projectId, pinnedTime} body (the historic bug) made TickTick wipe
@@ -2538,6 +2539,8 @@ class UnifiedTickTickAPI:
             task.pinned_time = now if pin else None
 
             v2_update = task.to_v2_dict(for_update=True)
+            if not pin:
+                v2_update["pinnedTime"] = "-1"
             # to_v2_dict does not serialize columnId; preserve the task's kanban
             # column so pinning never knocks it out of its board column.
             if task.column_id:

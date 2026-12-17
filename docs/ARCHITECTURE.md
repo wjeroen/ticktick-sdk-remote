@@ -660,8 +660,9 @@ zone for wall-clock tasks with a valid zone, else `default_tz`),
 
 - For **creates** (`for_update=False`), `None` date fields are *omitted*.
 - For **updates** (`for_update=True`), `None` `start_date`/`due_date` are sent as
-  `""` (explicitly clear), `None` `pinned_time` is sent as `None` (clear pinned),
-  and empty `tags` / `reminders` are sent as `[]` (clear them). This is what
+  `""` (explicitly clear), `None` `pinned_time` is sent as `None` (TickTick
+  ignores it, unpinning takes `"-1"`), and empty `tags` / `reminders` are sent
+  as `[]` (clear them). This is what
   makes "clear the date" / "remove tags" / "remove reminders" possible given
   V2's replace-not-patch behavior. A `repeat_flag` of `""` (not `None`) is sent
   as `repeatFlag: ""`, which removes the rule.
@@ -838,8 +839,9 @@ For exact request/response JSON for any of these, see `docs/api-analysis/`.
 
 Both are properties of a task **update**, not separate endpoints:
 
-- **Pin/unpin:** set `pinnedTime` in the update — an ISO timestamp to pin,
-  `null` to unpin. Because `/batch/task` **replaces** the task (see batch
+- **Pin/unpin:** set `pinnedTime` in the update: an ISO timestamp to pin,
+  `"-1"` to unpin (`null` gets a 200 and changes nothing, checked live
+  2026-12-17). Because `/batch/task` **replaces** the task (see batch
   semantics below), pin/unpin must send the *full* task body, not just
   `{id, pinnedTime}`, or every omitted field (start/due dates, `isAllDay`,
   `timeZone`, tags, recurrence anchors) is wiped. So `batch_pin_tasks`

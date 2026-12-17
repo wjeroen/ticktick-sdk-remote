@@ -98,9 +98,9 @@ class TestPinPreservesDates:
         assert update["dueDate"] == "2026-07-20T15:00:00.000+0000"
         assert update["isAllDay"] is False
         assert update["timeZone"] == "Europe/Brussels"
-        # Unpin sends pinnedTime: null explicitly, inside a full valid task, so
-        # the cleared flag actually sticks server-side.
-        assert update["pinnedTime"] is None
+        # TickTick unpins only on "-1". It answers 200 to null and keeps the
+        # task pinned (checked live 2026-12-17).
+        assert update["pinnedTime"] == "-1"
         assert result.is_pinned is False
 
     async def test_pin_returned_task_matches_what_was_saved(self):
@@ -198,7 +198,7 @@ class TestBatchPinSingleWrite:
         # First pinned, second unpinned; both keep their due dates.
         assert updates[0]["pinnedTime"] is not None
         assert updates[0]["dueDate"] == "2026-07-20T15:00:00.000+0000"
-        assert updates[1]["pinnedTime"] is None
+        assert updates[1]["pinnedTime"] == "-1"
         assert updates[1]["dueDate"] == "2026-07-21T15:00:00.000+0000"
         # Results come back in input order.
         assert [r.id for r in results] == [t1.id, t2.id]

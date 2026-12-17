@@ -613,8 +613,9 @@ class TickTickV2Client(BaseTickTickClient):
         if completed_time is not None:
             task["completedTime"] = completed_time
         if pinned_time is not None:
-            # Empty string means "clear pinned time" (unpin)
-            task["pinnedTime"] = pinned_time if pinned_time else None  # type: ignore
+            # Empty string means unpin. TickTick only unpins on "-1" and
+            # ignores null and "".
+            task["pinnedTime"] = pinned_time or "-1"
         if column_id is not None:
             task["columnId"] = column_id
 

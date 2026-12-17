@@ -107,7 +107,7 @@ Pins a task to keep it prominently displayed. The pin operation is implemented b
 #### Key Pin Field
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| **pinnedTime** | string (ISO 8601) | **CRITICAL** | The timestamp when the task was pinned. Set to an ISO 8601 datetime string to pin, set to `null` to unpin. |
+| **pinnedTime** | string | **CRITICAL** | The timestamp when the task was pinned. Set to an ISO 8601 datetime string to pin, set to `"-1"` to unpin. |
 
 ### Response
 #### Status: 200 OK
@@ -129,7 +129,7 @@ Pins a task to keep it prominently displayed. The pin operation is implemented b
 ### Notes
 - **CRITICAL DISCOVERY**: The `pinnedTime` field is the key to pinning/unpinning tasks
 - To PIN a task: Set `pinnedTime` to an ISO 8601 timestamp (e.g., `"2026-01-17T13:53:44.000+0000"`)
-- To UNPIN a task: Set `pinnedTime` to `null`
+- To UNPIN a task: Set `pinnedTime` to `"-1"`. TickTick answers 200 to `null` and keeps the task pinned (checked live 2026-12-17). After the unpin, the task comes back without a `pinnedTime` field
 - The `pinnedTime` value represents when the task was pinned, not when it should be unpinned
 - The `etag` field must be included when updating to prevent conflicts
 
@@ -573,7 +573,7 @@ All requests share these common headers:
 | attachments | array | No | Array of attachment objects |
 | focusSummaries | array | No | Array of focus session summaries |
 | remindTime | string | No | Specific remind time |
-| **pinnedTime** | string | No | **PIN FIELD**: ISO 8601 timestamp when pinned, null when unpinned |
+| **pinnedTime** | string | No | **PIN FIELD**: ISO 8601 timestamp when pinned, absent when unpinned. Write `"-1"` to unpin |
 
 ### Reminder Object Schema
 | Field | Type | Description |
@@ -646,11 +646,11 @@ update_data = {
 
 ### To Unpin a Task
 ```python
-# Set pinnedTime to null
+# Set pinnedTime to "-1" (null and "" do nothing)
 update_data = {
     "update": [{
         "id": task_id,
-        "pinnedTime": None,  # or null in JSON
+        "pinnedTime": "-1",
         "etag": current_etag,
         # ... other required fields
     }]
