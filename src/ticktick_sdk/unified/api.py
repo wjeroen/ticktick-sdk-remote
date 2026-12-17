@@ -2003,6 +2003,42 @@ class UnifiedTickTickAPI:
             result["subtasks_unchecked"] = failed
         return result
 
+    @staticmethod
+    def _v1_completed_note(v1_completed: set[str] | None) -> str:
+        """Error text naming the tasks V1 finished before it failed.
+
+        A retry of the whole call would complete the next occurrence of a
+        recurring task among them, so the error has to tell.
+        """
+        if not v1_completed:
+            return ""
+        return (
+            " These tasks were completed before the login failed, so do not "
+            f"send them again: {', '.join(sorted(v1_completed))}."
+        )
+
+    @classmethod
+    def _recurring_needs_v1(
+        cls,
+        task_ids: list[str],
+        operation: str,
+        cause: TickTickError | None = None,
+        v1_completed: set[str] | None = None,
+    ) -> TickTickAPIUnavailableError:
+        """Error for recurring tasks that cannot be closed without V1.
+
+        Only V1 moves a recurring task to its next occurrence. Closing one
+        through V2 would end its series.
+        """
+        return TickTickAPIUnavailableError(
+            f"Could not run {operation} on repeating tasks {', '.join(task_ids)}: "
+            "that needs the V1 login, which is not working, and closing them "
+            "without it would end their series. Nothing was changed for them. "
+            f"Refresh TICKTICK_ACCESS_TOKEN.{cls._v1_completed_note(v1_completed)}",
+            operation=operation,
+            v1_error=cause,
+        )
+
     async def _next_occurrences(self, tasks: list[Task]) -> list[Task]:
         """Re-read closed recurring tasks, keeping those that are active again.
 
