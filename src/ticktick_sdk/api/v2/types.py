@@ -189,7 +189,7 @@ class TaskUpdateV2(TypedDict, total=False):
     items: list[ItemV2]
     sortOrder: int
     completedTime: str
-    pinnedTime: str  # ISO string to pin, None to unpin
+    pinnedTime: str  # ISO string to pin, "-1" to unpin
     columnId: str  # For kanban column assignment
 
 

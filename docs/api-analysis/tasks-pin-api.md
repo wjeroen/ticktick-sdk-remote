@@ -107,7 +107,7 @@ Pins a task to keep it prominently displayed. The pin operation is implemented b
 #### Key Pin Field
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| **pinnedTime** | string (ISO 8601) | **CRITICAL** | The timestamp when the task was pinned. Set to an ISO 8601 datetime string to pin, set to `null` to unpin. |
+| **pinnedTime** | string | **CRITICAL** | The timestamp when the task was pinned. Set to an ISO 8601 datetime string to pin, set to `"-1"` to unpin. |
 
 ### Response
 #### Status: 200 OK
@@ -129,7 +129,7 @@ Pins a task to keep it prominently displayed. The pin operation is implemented b
 ### Notes
 - **CRITICAL DISCOVERY**: The `pinnedTime` field is the key to pinning/unpinning tasks
 - To PIN a task: Set `pinnedTime` to an ISO 8601 timestamp (e.g., `"2026-01-17T13:53:44.000+0000"`)
-- To UNPIN a task: Set `pinnedTime` to `null`
+- To UNPIN a task: Set `pinnedTime` to `"-1"`. TickTick answers 200 to `null` and keeps the task pinned (checked live 2026-12-17). After the unpin, the task comes back without a `pinnedTime` field
 - The `pinnedTime` value represents when the task was pinned, not when it should be unpinned
 - The `etag` field must be included when updating to prevent conflicts
 
@@ -394,9 +394,9 @@ Creates a task with daily recurrence using COUNT to limit number of occurrences.
 ### Notes on repeatFrom
 | Value | Meaning |
 |-------|---------|
-| "0" | Repeat from due date |
-| "1" | Repeat from start date |
-| "2" | Repeat from completion date |
+| "0" | Repeat from the original due/scheduled date |
+| "1" | Repeat from the completion date, keeping the original time of day |
+| "2" | Default calendar recurrence in the task's zone, skips expired occurrences |
 
 ---
 
@@ -471,7 +471,7 @@ Creates a task with indefinite daily recurrence (no end date or count limit).
 When completing an instance of a recurring task, the API creates a new completed task record and updates the parent task to the next occurrence.
 
 ### Observed Behavior (from "mark as wont do" HAR)
-The same pattern applies to both completing and marking as "won't do":
+The web client does this work itself in the `/batch/task` body below. A plain V2 status change does not: only V1 `/task/completeTasks` makes TickTick's server do it (verified live 2026-11-01, see ARCHITECTURE.md §8 quirk 12). The same pattern applies to both completing and marking as "won't do":
 
 1. **Add array**: Contains a new task with:
    - Same properties as the original
@@ -561,7 +561,7 @@ All requests share these common headers:
 | completedTime | string | No | Completion timestamp (ISO 8601) |
 | completedUserId | integer | No | User ID who completed the task |
 | repeatFlag | string | No | RRULE recurrence rule |
-| repeatFrom | string | No | Repeat calculation basis: "0"=due, "1"=start, "2"=completed |
+| repeatFrom | string | No | Repeat calculation basis: "0"=original date, "1"=completion date, "2"=calendar recurrence |
 | repeatTaskId | string | No | Parent recurring task ID (for completed instances) |
 | exDate | array | No | Exception dates for recurrence |
 | reminders | array | No | Array of reminder objects |
@@ -573,7 +573,7 @@ All requests share these common headers:
 | attachments | array | No | Array of attachment objects |
 | focusSummaries | array | No | Array of focus session summaries |
 | remindTime | string | No | Specific remind time |
-| **pinnedTime** | string | No | **PIN FIELD**: ISO 8601 timestamp when pinned, null when unpinned |
+| **pinnedTime** | string | No | **PIN FIELD**: ISO 8601 timestamp when pinned, absent when unpinned. Write `"-1"` to unpin |
 
 ### Reminder Object Schema
 | Field | Type | Description |
@@ -611,9 +611,9 @@ All requests share these common headers:
 ### repeatFrom Values
 | Value | Behavior |
 |-------|----------|
-| "0" | Calculate next occurrence from due date |
-| "1" | Calculate next occurrence from start date |
-| "2" | Calculate next occurrence from completion date |
+| "0" | Next occurrence follows the original due/scheduled date |
+| "1" | Next occurrence counts from the completion date, keeping the original time of day |
+| "2" | Default calendar recurrence in the task's zone, skips expired occurrences (the server's usual default) |
 
 ### RRULE Examples (repeatFlag)
 | RRULE | Description |
@@ -646,11 +646,11 @@ update_data = {
 
 ### To Unpin a Task
 ```python
-# Set pinnedTime to null
+# Set pinnedTime to "-1" (null and "" do nothing)
 update_data = {
     "update": [{
         "id": task_id,
-        "pinnedTime": None,  # or null in JSON
+        "pinnedTime": "-1",
         "etag": current_etag,
         # ... other required fields
     }]

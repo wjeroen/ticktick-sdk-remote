@@ -13,11 +13,15 @@ hardcodes "+0000" as the offset suffix.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from ticktick_sdk import server
+from ticktick_sdk.exceptions import TickTickAPIError
 from ticktick_sdk.models import Task
+from ticktick_sdk.tools.inputs import UpdateTasksInput
 from ticktick_sdk.unified.api import UnifiedTickTickAPI
 
 
@@ -153,6 +157,138 @@ class TestBatchUpdatePreservesUnspecifiedFields:
         assert set(payload["tags"]) == {"work", "urgent"}
 
 
+class TestBatchUpdateSingleTags:
+    """add_tags / remove_tags change the named tags and keep the others."""
+
+    @staticmethod
+    def _task(tags: list[str]) -> Task:
+        return Task(
+            id="aaaaaaaaaaaaaaaaaaaaaaaa",
+            project_id="bbbbbbbbbbbbbbbbbbbbbbbb",
+            title="Tagged task",
+            tags=tags,
+        )
+
+    @pytest.mark.parametrize(
+        "current,change,expected",
+        [
+            (["work", "urgent"], {"add_tags": ["noclaude"]}, ["work", "urgent", "noclaude"]),
+            ([], {"add_tags": ["noclaude"]}, ["noclaude"]),
+            (["work", "urgent"], {"add_tags": ["Work"]}, ["work", "urgent"]),
+            (["work"], {"add_tags": ["a", "A"]}, ["work", "a"]),
+            (["work", "urgent"], {"remove_tags": ["urgent"]}, ["work"]),
+            (["work", "urgent"], {"remove_tags": ["URGENT"]}, ["work"]),
+            (["work"], {"remove_tags": ["absent"]}, ["work"]),
+            (["work"], {"remove_tags": ["work"]}, []),
+            (["work", "urgent"], {"add_tags": ["home"], "remove_tags": ["work"]}, ["urgent", "home"]),
+        ],
+    )
+    async def test_tag_list_that_is_sent(self, current, change, expected):
+        task = self._task(current)
+        api, batch_mock = _make_api(task)
+
+        await api.batch_update_tasks([{
+            "task_id": task.id, "project_id": task.project_id, **change,
+        }])
+
+        assert _sent_payload(batch_mock)["tags"] == expected
+
+    @pytest.mark.parametrize("field", ["add_tags", "remove_tags"])
+    async def test_refused_together_with_tags(self, field):
+        task = self._task(["work", "urgent"])
+        api, batch_mock = _make_api(task)
+
+        with pytest.raises(TickTickAPIError, match="replaces the whole tag list"):
+            await api.batch_update_tasks([{
+                "task_id": task.id, "project_id": task.project_id,
+                "tags": ["home"], field: ["work"],
+            }])
+
+        api.get_task.assert_not_awaited()
+        batch_mock.assert_not_awaited()
+
+    async def test_same_tag_in_add_and_remove_is_refused(self):
+        task = self._task(["work"])
+        api, batch_mock = _make_api(task)
+
+        with pytest.raises(TickTickAPIError, match="both name work"):
+            await api.batch_update_tasks([{
+                "task_id": task.id, "project_id": task.project_id,
+                "add_tags": ["Work"], "remove_tags": ["work"],
+            }])
+
+        batch_mock.assert_not_awaited()
+
+    async def test_two_updates_of_one_task_are_sent_as_one(self):
+        """Each payload is the whole task, so a second one made from the stored
+        task would undo the first."""
+        task = self._task(["work"])
+        api, batch_mock = _make_api(task)
+        ids = {"task_id": task.id, "project_id": task.project_id}
+
+        await api.batch_update_tasks([
+            {**ids, "add_tags": ["home"], "column_id": "col1"},
+            {**ids, "add_tags": ["urgent"], "priority": "high"},
+        ])
+
+        payload = _sent_payload(batch_mock)
+        assert payload["tags"] == ["work", "home", "urgent"]
+        assert payload["priority"] == 5
+        assert payload["columnId"] == "col1"
+        api.get_task.assert_awaited_once()
+
+    async def test_tool_passes_the_tag_changes_on(self):
+        update = AsyncMock(return_value={"id2etag": {}, "id2error": {}})
+        ctx = SimpleNamespace(request_context=SimpleNamespace(
+            lifespan_context={"client": SimpleNamespace(update_tasks=update)}
+        ))
+        ids = {"task_id": "a" * 24, "project_id": "b" * 24}
+
+        await server.ticktick_update_tasks(
+            UpdateTasksInput(tasks=[{**ids, "add_tags": ["home"], "remove_tags": ["work"]}]),
+            ctx,
+        )
+
+        assert update.call_args.args[0] == [
+            {**ids, "add_tags": ["home"], "remove_tags": ["work"]}
+        ]
+
+
+class TestBatchUpdateReportsPreEditTrash:
+    """The update response carries the pre-edit trash state per task, captured
+    from the pre-fetch (no extra API call)."""
+
+    async def test_trashed_task_reported_in_trash_true(self):
+        existing = Task(
+            id="aaaaaaaaaaaaaaaaaaaaaaaa",
+            project_id="bbbbbbbbbbbbbbbbbbbbbbbb",
+            title="binned",
+            deleted=1,
+        )
+        api, _ = _make_api(existing)
+        resp = await api.batch_update_tasks([{
+            "task_id": existing.id,
+            "project_id": existing.project_id,
+            "title": "edited",
+        }])
+        assert resp["_in_trash"][existing.id] is True
+
+    async def test_live_task_reported_in_trash_false(self):
+        existing = Task(
+            id="aaaaaaaaaaaaaaaaaaaaaaaa",
+            project_id="bbbbbbbbbbbbbbbbbbbbbbbb",
+            title="alive",
+            deleted=0,
+        )
+        api, _ = _make_api(existing)
+        resp = await api.batch_update_tasks([{
+            "task_id": existing.id,
+            "project_id": existing.project_id,
+            "title": "edited",
+        }])
+        assert resp["_in_trash"][existing.id] is False
+
+
 class TestBatchUpdateAppliesDelta:
     """Fields in the delta should overwrite the existing values."""
 
@@ -275,3 +411,47 @@ class TestFormatDatetimeTimezoneConversion:
     def test_negative_offset_converts_forward(self):
         dt = datetime(2026, 5, 13, 18, 0, 0, tzinfo=timezone(timedelta(hours=-4)))
         assert Task.format_datetime(dt, "v2") == "2026-05-13T22:00:00.000+0000"
+
+
+class TestBatchUpdateDescription:
+    """The checklist description (`desc`) can be set via update and is
+    preserved when other fields change (same pre-fetch + merge contract as
+    every other field)."""
+
+    async def test_description_update_is_sent(self):
+        existing = Task(
+            id="aaaaaaaaaaaaaaaaaaaaaaaa",
+            project_id="bbbbbbbbbbbbbbbbbbbbbbbb",
+            title="Groceries",
+            kind="CHECKLIST",
+        )
+        api, batch_mock = _make_api(existing)
+
+        await api.batch_update_tasks([{
+            "task_id": existing.id,
+            "project_id": existing.project_id,
+            "description": "What to buy this week",
+        }])
+
+        payload = _sent_payload(batch_mock)
+        assert payload["desc"] == "What to buy this week"
+
+    async def test_description_preserved_when_only_title_changes(self):
+        existing = Task(
+            id="aaaaaaaaaaaaaaaaaaaaaaaa",
+            project_id="bbbbbbbbbbbbbbbbbbbbbbbb",
+            title="Groceries",
+            kind="CHECKLIST",
+            desc="What to buy this week",
+        )
+        api, batch_mock = _make_api(existing)
+
+        await api.batch_update_tasks([{
+            "task_id": existing.id,
+            "project_id": existing.project_id,
+            "title": "Groceries (Tuesday)",
+        }])
+
+        payload = _sent_payload(batch_mock)
+        assert payload["desc"] == "What to buy this week"
+        assert payload["title"] == "Groceries (Tuesday)"
